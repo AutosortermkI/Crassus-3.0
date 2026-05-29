@@ -1,5 +1,5 @@
 """
-Crassus 2.5 -- Backtesting Engine.
+Crassus 3.0 -- Backtesting Engine.
 
 Event-driven backtesting framework that replays historical price data
 through the same strategy logic used in live trading.
@@ -9,8 +9,7 @@ Supports:
   - Options trades (premium-based TP/SL simulation)
   - Bar-by-bar OHLCV replay with realistic fill simulation
   - Comprehensive performance metrics (Sharpe, drawdown, win rate, etc.)
-  - CSV data ingestion for price bars and trade signals
-  - Yahoo Finance historical OHLCV data fetching
+  - CSV data ingestion for externally sourced price bars and trade signals
   - Dashboard UI for turnkey backtesting
 
 Self-contained strategy and risk modules (no dependency on function_app/):
@@ -25,13 +24,8 @@ Quick start::
     result = Engine(initial_capital=100_000).run(bars, signals)
     print(generate_report(result))
 
-Or fetch bars directly from Yahoo Finance::
-
-    from backtesting import Engine
-    from backtesting.yahoo_fetch import fetch_bars
-
-    bars = fetch_bars("AAPL", start="2024-01-01", end="2024-06-30")
-    result = Engine().run(bars, signals)
+Crassus 3.0 does not fetch external market data for backtests. Provide
+real bars and signals as CSV inputs from your selected research pipeline.
 """
 
 from backtesting.models import (
@@ -46,7 +40,6 @@ from backtesting.models import (
     BacktestResult,
 )
 from backtesting.data import load_bars_csv, load_signals_csv, bars_from_dicts
-from backtesting.yahoo_fetch import fetch_bars
 from backtesting.broker import SimulatedBroker
 from backtesting.engine import Engine
 from backtesting.metrics import compute_metrics, PerformanceMetrics
@@ -74,7 +67,6 @@ __all__ = [
     "load_bars_csv",
     "load_signals_csv",
     "bars_from_dicts",
-    "fetch_bars",
     "SimulatedBroker",
     "Engine",
     "compute_metrics",

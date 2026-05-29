@@ -1,5 +1,5 @@
 """
-Crassus 2.5 -- Shared utilities.
+Crassus 3.0 -- Shared utilities.
 
 Provides:
   - Correlation ID generation for request tracing
@@ -59,8 +59,7 @@ def log_structured(
 def round_stock_price(price: float) -> float:
     """Round a stock price to the nearest cent (2 decimal places).
 
-    Alpaca and US equity markets quote prices in dollars and cents.
-    Adjust for assets that need different precision (e.g., crypto).
+    US equity markets quote prices in dollars and cents.
     """
     return round(price, 2)
 
@@ -69,7 +68,7 @@ def round_options_price(price: float) -> float:
     """Round an options price to 2 decimal places.
 
     US-listed equity options are quoted in dollars and cents.
-    Some low-priced options may trade in nickel increments;
-    Alpaca handles tick-size validation server-side.
+    Some low-priced options may trade in nickel increments; broker-side
+    validation remains the final authority for tick-size acceptance.
     """
     return round(price, 2)

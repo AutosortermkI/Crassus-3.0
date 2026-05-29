@@ -81,16 +81,16 @@ def test_prepare_azure_app_settings_uses_key_vault_references_for_secrets():
     app_updates, secret_updates = config_manager.prepare_azure_app_settings(
         settings,
         {
-            "ALPACA_API_KEY": "api-key",
+            "WEBHOOK_AUTH_TOKEN": "webhook-token",
             "WEBHOOK_FORWARD_TARGET": "azure",
         },
     )
 
-    assert secret_updates == {"ALPACA_API_KEY": "api-key"}
+    assert secret_updates == {"WEBHOOK_AUTH_TOKEN": "webhook-token"}
     assert app_updates["WEBHOOK_FORWARD_TARGET"] == "azure"
-    assert app_updates["ALPACA_API_KEY"] == (
+    assert app_updates["WEBHOOK_AUTH_TOKEN"] == (
         "@Microsoft.KeyVault("
-        "SecretUri=https://crassusvault.vault.azure.net/secrets/crassus-prod-alpaca-api-key"
+        "SecretUri=https://crassusvault.vault.azure.net/secrets/crassus-prod-webhook-auth-token"
         ")"
     )
 
@@ -131,7 +131,7 @@ def test_prepare_azure_app_settings_treats_tastytrade_tokens_as_key_vault_secret
 
 def test_save_tastytrade_credentials_writes_secret_and_nonsecret_fields(tmp_path, monkeypatch):
     env_path = tmp_path / ".env"
-    env_path.write_text("ORDER_BROKER=alpaca\n")
+    env_path.write_text("ORDER_BROKER=tastytrade\n")
 
     monkeypatch.setattr(config_manager, "ENV_PATH", env_path)
 

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 echo "===================================="
-echo "  Crassus 2.5 — Azure Deployment"
+echo "  Crassus 3.0 - Azure Deployment"
 echo "===================================="
 echo
 
@@ -42,8 +42,8 @@ echo "[OK] curl found."
 # ------------------------------------------------------------------
 DEFAULT_RESOURCE_GROUP="CRG"
 DEFAULT_LOCATION="eastus"
-DEFAULT_STORAGE_ACCOUNT="crassusstorage25"
-DEFAULT_FUNCTION_APP_NAME="crassus-25"
+DEFAULT_STORAGE_ACCOUNT="crassusstorage30"
+DEFAULT_FUNCTION_APP_NAME="crassus-30"
 DEFAULT_DASHBOARD_SKU="F1"
 DASHBOARD_FALLBACK_LOCATIONS="eastus westus2 centralus westus northeurope westeurope"
 PYTHON_VERSION="3.11"
@@ -228,7 +228,7 @@ wait_for_dashboard_health() {
 
 is_secret_key() {
     case "$1" in
-        ALPACA_API_KEY|ALPACA_SECRET_KEY|TASTYTRADE_CLIENT_SECRET|TASTYTRADE_REFRESH_TOKEN|WEBHOOK_AUTH_TOKEN|DASHBOARD_ACCESS_PASSWORD|DASHBOARD_ACCESS_PASSWORD_HASH|DASHBOARD_SESSION_SECRET)
+        TASTYTRADE_CLIENT_SECRET|TASTYTRADE_REFRESH_TOKEN|WEBHOOK_AUTH_TOKEN|DASHBOARD_ACCESS_PASSWORD|DASHBOARD_ACCESS_PASSWORD_HASH|DASHBOARD_SESSION_SECRET)
             return 0
             ;;
         *)
@@ -289,8 +289,6 @@ fi
 # Load credentials and Azure naming from .env
 # ------------------------------------------------------------------
 ORDER_BROKER=$(load_env_var "ORDER_BROKER")
-ALPACA_API_KEY=$(load_env_var "ALPACA_API_KEY")
-ALPACA_SECRET_KEY=$(load_env_var "ALPACA_SECRET_KEY")
 TASTYTRADE_ACCOUNT_NUMBER=$(load_env_var "TASTYTRADE_ACCOUNT_NUMBER")
 TASTYTRADE_CLIENT_SECRET=$(load_env_var "TASTYTRADE_CLIENT_SECRET")
 TASTYTRADE_REFRESH_TOKEN=$(load_env_var "TASTYTRADE_REFRESH_TOKEN")
@@ -335,17 +333,15 @@ ORDER_BROKER=${ORDER_BROKER:-tastytrade}
 TASTYTRADE_IS_TEST=${TASTYTRADE_IS_TEST:-true}
 TASTYTRADE_DRY_RUN=${TASTYTRADE_DRY_RUN:-true}
 
-if [ "$ORDER_BROKER" = "tastytrade" ]; then
-    if [ -z "$TASTYTRADE_ACCOUNT_NUMBER" ] || [ -z "$TASTYTRADE_CLIENT_SECRET" ] || [ -z "$TASTYTRADE_REFRESH_TOKEN" ]; then
-        echo "[WARN] Tastytrade credentials are not set locally."
-        echo "       Deployment will continue with stock execution unconfigured."
-        echo "       Open the hosted dashboard after deployment to enter and sync Tastytrade credentials."
-    fi
-else
-    if [ -z "$ALPACA_API_KEY" ] || [ -z "$ALPACA_SECRET_KEY" ]; then
-        echo "[ERROR] ALPACA_API_KEY and ALPACA_SECRET_KEY must be set in .env when ORDER_BROKER is not tastytrade"
-        exit 1
-    fi
+if [ "$ORDER_BROKER" != "tastytrade" ]; then
+    echo "[ERROR] Crassus 3.0 only supports ORDER_BROKER=tastytrade."
+    exit 1
+fi
+
+if [ -z "$TASTYTRADE_ACCOUNT_NUMBER" ] || [ -z "$TASTYTRADE_CLIENT_SECRET" ] || [ -z "$TASTYTRADE_REFRESH_TOKEN" ]; then
+    echo "[WARN] Tastytrade credentials are not set locally."
+    echo "       Deployment will continue with broker execution unconfigured."
+    echo "       Open the hosted dashboard after deployment to enter and sync Tastytrade credentials."
 fi
 
 if [ -z "$WEBHOOK_AUTH_TOKEN" ]; then

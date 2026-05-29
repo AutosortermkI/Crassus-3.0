@@ -1,5 +1,5 @@
 """
-Crassus 2.5 -- Webhook content parser.
+Crassus 3.0 -- Webhook content parser.
 
 Parses the multi-line ``content`` field from TradingView webhook alerts
 into a structured signal object.
@@ -16,6 +16,7 @@ Expected format (whitespace / blank lines tolerated)::
 
 Required fields: side (inferred from header), ticker, strategy, price.
 Optional fields: mode (default ``stock``), volume, time.
+Options fields: option_symbol, or expiration + option_type + strike.
 
 Extension points:
   - Add new line patterns by extending the regex set
@@ -42,6 +43,10 @@ class ParsedSignal:
     mode: str = "stock"                # "stock" or "options"
     volume: Optional[float] = None
     time: Optional[str] = None
+    option_symbol: Optional[str] = None
+    option_expiration: Optional[str] = None
+    option_type: Optional[str] = None
+    option_strike: Optional[float] = None
 
 
 class ParseError(Exception):
@@ -61,6 +66,22 @@ _MODE_RE     = re.compile(r"^\s*mode\s*:\s*(\S+)",   re.IGNORECASE | re.MULTILIN
 _PRICE_RE    = re.compile(r"^\s*price\s*:\s*([\d.]+)", re.IGNORECASE | re.MULTILINE)
 _VOLUME_RE   = re.compile(r"^\s*volume\s*:\s*([\d.]+)", re.IGNORECASE | re.MULTILINE)
 _TIME_RE     = re.compile(r"^\s*time\s*:\s*(.+)",     re.IGNORECASE | re.MULTILINE)
+_OPTION_SYMBOL_RE = re.compile(
+    r"^\s*(?:option[_\s-]*symbol|contract[_\s-]*symbol)\s*:\s*(.+)",
+    re.IGNORECASE | re.MULTILINE,
+)
+_OPTION_EXPIRATION_RE = re.compile(
+    r"^\s*(?:expiration|option[_\s-]*expiration)\s*:\s*(.+)",
+    re.IGNORECASE | re.MULTILINE,
+)
+_OPTION_TYPE_RE = re.compile(
+    r"^\s*(?:option[_\s-]*type|right)\s*:\s*(.+)",
+    re.IGNORECASE | re.MULTILINE,
+)
+_OPTION_STRIKE_RE = re.compile(
+    r"^\s*(?:strike|option[_\s-]*strike)\s*:\s*([\d.]+)",
+    re.IGNORECASE | re.MULTILINE,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -134,6 +155,11 @@ def parse_webhook_content(content: str) -> ParsedSignal:
     if time_match:
         time_str = time_match.group(1).strip()
 
+    option_symbol = _extract_optional_string(_OPTION_SYMBOL_RE, content)
+    option_expiration = _extract_optional_string(_OPTION_EXPIRATION_RE, content)
+    option_type = _extract_optional_string(_OPTION_TYPE_RE, content)
+    option_strike = _extract_optional_float(_OPTION_STRIKE_RE, content)
+
     return ParsedSignal(
         ticker=ticker,
         side=side,
@@ -142,6 +168,10 @@ def parse_webhook_content(content: str) -> ParsedSignal:
         mode=mode,
         volume=volume,
         time=time_str,
+        option_symbol=option_symbol,
+        option_expiration=option_expiration,
+        option_type=option_type,
+        option_strike=option_strike,
     )
 
 
@@ -189,6 +219,20 @@ def parse_webhook_payload(payload: dict) -> ParsedSignal:
     if payload.get("time") is not None:
         time_str = str(payload.get("time")).strip()
 
+    option_symbol = _normalize_optional_string(
+        payload.get("option_symbol") or payload.get("contract_symbol")
+    )
+    option_expiration = _normalize_optional_string(
+        payload.get("expiration") or payload.get("option_expiration")
+    )
+    option_type = _normalize_optional_string(payload.get("option_type") or payload.get("right"))
+    option_strike = None
+    if payload.get("strike") is not None:
+        try:
+            option_strike = float(payload.get("strike"))
+        except (TypeError, ValueError):
+            raise ParseError("Invalid option strike: expected numeric 'strike'")
+
     return ParsedSignal(
         ticker=ticker,
         side=side,
@@ -197,6 +241,10 @@ def parse_webhook_payload(payload: dict) -> ParsedSignal:
         mode=mode,
         volume=volume,
         time=time_str,
+        option_symbol=option_symbol,
+        option_expiration=option_expiration,
+        option_type=option_type,
+        option_strike=option_strike,
     )
 
 
@@ -263,3 +311,27 @@ def _normalize_mode(value) -> str:
     if mode not in ("stock", "options"):
         raise ParseError(f"Invalid mode '{mode}': expected 'stock' or 'options'")
     return mode
+
+
+def _extract_optional_string(pattern, content: str) -> Optional[str]:
+    match = pattern.search(content)
+    if not match:
+        return None
+    return _normalize_optional_string(match.group(1))
+
+
+def _extract_optional_float(pattern, content: str) -> Optional[float]:
+    match = pattern.search(content)
+    if not match:
+        return None
+    try:
+        return float(match.group(1))
+    except ValueError:
+        return None
+
+
+def _normalize_optional_string(value) -> Optional[str]:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None

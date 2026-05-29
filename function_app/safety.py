@@ -1,11 +1,11 @@
 """
-Crassus 2.5 -- Live trading safety gate.
+Crassus 3.0 -- Live trading safety gate.
 
 Provides explicit verification that live trading is intentional, not
-accidental. When ``ALPACA_PAPER=false`` (live mode), the system requires
-``LIVE_TRADING_CONFIRMED=yes`` to be set, preventing accidental live trades
-from a misconfigured environment. Additional operator safety controls can
-temporarily halt trading or block new entries after a configured daily loss.
+accidental. When ``TASTYTRADE_IS_TEST=false`` (production mode), the system
+requires ``LIVE_TRADING_CONFIRMED=yes`` to be set. Additional operator safety
+controls can temporarily halt trading or block new entries after a configured
+daily loss.
 """
 
 import os
@@ -45,70 +45,36 @@ def check_live_trading_gate(correlation_id: str = "") -> bool:
     """Verify that live trading configuration is intentional.
 
     Rules:
-      - If ``ALPACA_PAPER=true`` (default): always passes (paper mode is safe).
-      - If ``ALPACA_PAPER=false`` (live): requires ``LIVE_TRADING_CONFIRMED=yes``.
-      - If ``ORDER_BROKER=tastytrade`` and ``TASTYTRADE_IS_TEST=false``:
-        requires ``LIVE_TRADING_CONFIRMED=yes``.
+      - If ``TASTYTRADE_IS_TEST=true`` (default): always passes.
+      - If ``TASTYTRADE_IS_TEST=false``: requires ``LIVE_TRADING_CONFIRMED=yes``.
 
     Returns:
-        True if paper mode, or live mode with confirmation.
+        True if cert/test mode, or production mode with confirmation.
 
     Raises:
-        LiveTradingNotConfirmedError: If live mode without confirmation.
+        LiveTradingNotConfirmedError: If production mode lacks confirmation.
     """
-    broker = (
-        os.environ.get("ORDER_BROKER")
-        or os.environ.get("BROKER")
-        or "alpaca"
-    ).strip().lower()
-
-    if broker == "tastytrade":
-        is_test = os.environ.get("TASTYTRADE_IS_TEST", "true").lower() == "true"
-        if is_test:
-            return True
-
-        confirmed = os.environ.get("LIVE_TRADING_CONFIRMED", "").strip().lower()
-        if confirmed != "yes":
-            log_structured(
-                logger, logging.CRITICAL,
-                "LIVE TRADING BLOCKED: TASTYTRADE_IS_TEST=false but "
-                "LIVE_TRADING_CONFIRMED is not set to 'yes'",
-                correlation_id,
-            )
-            raise LiveTradingNotConfirmedError(
-                "Tastytrade live trading is enabled (TASTYTRADE_IS_TEST=false) "
-                "but not confirmed. Set LIVE_TRADING_CONFIRMED=yes to "
-                "acknowledge live trading."
-            )
-
-        log_structured(
-            logger, logging.WARNING,
-            "TASTYTRADE LIVE TRADING MODE ACTIVE",
-            correlation_id,
-        )
-        return True
-
-    is_paper = os.environ.get("ALPACA_PAPER", "true").lower() == "true"
-
-    if is_paper:
+    is_test = os.environ.get("TASTYTRADE_IS_TEST", "true").lower() == "true"
+    if is_test:
         return True
 
     confirmed = os.environ.get("LIVE_TRADING_CONFIRMED", "").strip().lower()
     if confirmed != "yes":
         log_structured(
             logger, logging.CRITICAL,
-            "LIVE TRADING BLOCKED: ALPACA_PAPER=false but "
+            "LIVE TRADING BLOCKED: TASTYTRADE_IS_TEST=false but "
             "LIVE_TRADING_CONFIRMED is not set to 'yes'",
             correlation_id,
         )
         raise LiveTradingNotConfirmedError(
-            "Live trading is enabled (ALPACA_PAPER=false) but not confirmed. "
-            "Set LIVE_TRADING_CONFIRMED=yes to acknowledge live trading."
+            "Tastytrade live trading is enabled (TASTYTRADE_IS_TEST=false) "
+            "but not confirmed. Set LIVE_TRADING_CONFIRMED=yes to "
+            "acknowledge live trading."
         )
 
     log_structured(
         logger, logging.WARNING,
-        "LIVE TRADING MODE ACTIVE",
+        "TASTYTRADE LIVE TRADING MODE ACTIVE",
         correlation_id,
     )
     return True
@@ -196,5 +162,5 @@ def check_trading_safety(trading_client, correlation_id: str = "") -> bool:
 
 
 def is_paper_mode() -> bool:
-    """Return True if running in paper trading mode."""
-    return os.environ.get("ALPACA_PAPER", "true").lower() == "true"
+    """Return True when Tastytrade cert/test mode is enabled."""
+    return os.environ.get("TASTYTRADE_IS_TEST", "true").lower() == "true"

@@ -54,7 +54,7 @@ class TestGenerateReport:
             bars_processed=20,
         )
         report = generate_report(result)
-        assert "CRASSUS 2.5 -- BACKTEST REPORT" in report
+        assert "CRASSUS 3.0 -- BACKTEST REPORT" in report
         assert "END OF REPORT" in report
 
     def test_report_contains_returns(self):
@@ -117,4 +117,4 @@ class TestGenerateReport:
             equity_curve=[],
         )
         report = generate_report(result)
-        assert "CRASSUS 2.5 -- BACKTEST REPORT" in report
+        assert "CRASSUS 3.0 -- BACKTEST REPORT" in report

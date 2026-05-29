@@ -13,7 +13,7 @@ else
     source "$DIR/.venv/bin/activate"
 fi
 
-if ! python -c "import flask, requests, alpaca" >/dev/null 2>&1; then
+if ! python -c "import flask, requests" >/dev/null 2>&1; then
     pip install -r "$DIR/requirements-dashboard.txt" --quiet
 fi
 

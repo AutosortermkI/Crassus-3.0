@@ -1,5 +1,5 @@
 """
-Crassus 2.5 -- Backtesting report generation.
+Crassus 3.0 -- Backtesting report generation.
 
 Produces a human-readable text report from backtest results and metrics.
 Designed for terminal output; can also be written to a file.
@@ -32,7 +32,7 @@ def generate_report(
     w = 60  # column width for the divider
 
     lines.append("=" * w)
-    lines.append("CRASSUS 2.5 -- BACKTEST REPORT")
+    lines.append("CRASSUS 3.0 -- BACKTEST REPORT")
     lines.append("=" * w)
 
     # Time range

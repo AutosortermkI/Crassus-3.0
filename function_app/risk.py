@@ -1,5 +1,5 @@
 """
-Crassus 2.5 -- Risk sizing.
+Crassus 3.0 -- Risk sizing.
 
 Computes position sizes for both stock and options trades.
 
@@ -157,7 +157,7 @@ def validate_buying_power(
     """Check that the account has enough buying power for the trade.
 
     Args:
-        trading_client: Authenticated Alpaca TradingClient.
+        trading_client: Authenticated broker client with account access.
         required_dollars: Dollar amount needed (qty * entry_price).
         correlation_id: For log tracing.
 
@@ -188,7 +188,7 @@ def validate_buying_power(
 
 
 def get_account_equity(trading_client) -> float:
-    """Query the current account equity from Alpaca.
+    """Query the current account equity from a broker account response.
 
     Returns:
         Account equity as a float.

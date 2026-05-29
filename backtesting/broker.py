@@ -1,9 +1,9 @@
 """
-Crassus 2.5 -- Simulated broker for backtesting.
+Crassus 3.0 -- Simulated broker for backtesting.
 
 Manages simulated order lifecycle, fill detection, position tracking,
-and cash accounting.  Mirrors the behaviour of real bracket orders
-submitted to Alpaca via the live trading system.
+and cash accounting. Mirrors the bracket-order semantics used by the
+Tastytrade live trading system.
 
 Fill logic per bar
 ------------------
@@ -32,8 +32,8 @@ A stock bracket order consists of three linked orders:
 
 Only one exit leg can fill; the other is cancelled automatically.
 
-For options, the system uses simple limit entry + monitored TP/SL exits
-(matching the live exit_monitor.py behaviour).
+For options, the simulation models entry, take-profit, and stop-loss legs
+as a bracket relationship.
 """
 
 from __future__ import annotations
@@ -147,8 +147,7 @@ class SimulatedBroker:
         """Submit an options entry order with TP/SL monitoring targets.
 
         Unlike stock brackets, options TP/SL legs are created as separate
-        limit/stop orders that activate after the entry fills, matching
-        the live exit_monitor.py behaviour.
+        limit/stop orders that activate after the entry fills.
         """
         exit_side = "sell" if signal.side == "buy" else "buy"
 

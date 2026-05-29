@@ -10,10 +10,7 @@
     "TASTYTRADE_IS_TEST": "true",
     "TASTYTRADE_DRY_RUN": "true",
     "TASTYTRADE_OAUTH_SCOPES": "read trade",
-    "ALPACA_API_KEY": "",
-    "ALPACA_SECRET_KEY": "",
-    "WEBHOOK_AUTH_TOKEN": "",
-    "ALPACA_PAPER": "true"
+    "WEBHOOK_AUTH_TOKEN": ""
   },
   "Host": {
     "CORS": "*"

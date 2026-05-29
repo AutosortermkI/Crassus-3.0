@@ -1,10 +1,8 @@
 """
-Tastytrade broker integration for Crassus 2.5.
+Tastytrade broker integration for Crassus 3.0.
 
 This module keeps Tastytrade-specific payloads, OAuth, account queries, and
-risk pre-flight helpers out of the Azure Function entry point. The production
-route can select this broker without replacing the existing TradingView parser,
-webhook auth, deduplication, and activity logging.
+risk pre-flight helpers out of the Azure Function entry point.
 """
 
 import logging
@@ -20,7 +18,7 @@ from risk import (
     MaxPositionsExceededError,
     get_max_open_positions,
 )
-from utils import get_logger, log_structured, round_stock_price
+from utils import get_logger, log_structured, round_options_price, round_stock_price
 
 logger = get_logger(__name__)
 
@@ -96,6 +94,20 @@ class TastytradeBracketParams:
     """Parameters for a Tastytrade equity OTOCO bracket order."""
 
     symbol: str
+    side: str
+    qty: int
+    entry_price: float
+    take_profit_price: float
+    stop_price: float
+    stop_limit_price: float
+
+
+@dataclass(frozen=True)
+class TastytradeOptionParams:
+    """Parameters for a Tastytrade long equity-option OTOCO bracket order."""
+
+    contract_symbol: str
+    underlying: str
     side: str
     qty: int
     entry_price: float
@@ -214,15 +226,20 @@ def get_tastytrade_client() -> TastytradeClient:
 
 
 def get_order_broker() -> str:
-    """Return the configured execution broker, defaulting to Alpaca compatibility."""
+    """Return the configured execution broker.
+
+    Crassus 3.0 is intentionally Tastytrade-only. A stale ``ORDER_BROKER``
+    value from a copied legacy environment is rejected instead of silently
+    enabling an old fallback path.
+    """
     broker = (
         os.environ.get("ORDER_BROKER")
         or os.environ.get("BROKER")
-        or "alpaca"
+        or "tastytrade"
     ).strip().lower()
-    if broker not in {"alpaca", "tastytrade"}:
-        raise ValueError("ORDER_BROKER must be 'alpaca' or 'tastytrade'")
-    return broker
+    if broker != "tastytrade":
+        raise ValueError("Crassus 3.0 only supports tastytrade as ORDER_BROKER")
+    return "tastytrade"
 
 
 def tastytrade_dry_run_enabled() -> bool:
@@ -267,7 +284,7 @@ def build_tastytrade_equity_otoco_order(params: TastytradeBracketParams) -> dict
 
     return {
         "type": "OTOCO",
-        "source": os.environ.get("TASTYTRADE_ORDER_SOURCE", "crassus-2.5"),
+        "source": os.environ.get("TASTYTRADE_ORDER_SOURCE", "crassus-3.0"),
         "trigger-order": {
             "order-type": "Limit",
             "price": round_stock_price(params.entry_price),
@@ -282,6 +299,64 @@ def build_tastytrade_equity_otoco_order(params: TastytradeBracketParams) -> dict
                 "price-effect": exit_price_effect,
                 "time-in-force": os.environ.get("TASTYTRADE_EXIT_TIME_IN_FORCE", "GTC"),
                 "legs": [{**leg, "action": exit_action}],
+            },
+            stop_order,
+        ],
+    }
+
+
+def build_tastytrade_option_otoco_order(params: TastytradeOptionParams) -> dict:
+    """Build a Tastytrade OTOCO payload for a long equity-option bracket order."""
+    side = params.side.strip().lower()
+    if side not in {"buy", "sell"}:
+        raise ValueError("Tastytrade option signal side must be 'buy' or 'sell'")
+    if params.qty <= 0:
+        raise ValueError("Tastytrade option quantity must be positive")
+    if params.entry_price <= 0:
+        raise ValueError("Tastytrade option entry price must be positive")
+
+    contract_symbol = params.contract_symbol.strip().upper()
+    if not contract_symbol:
+        raise ValueError("Tastytrade option contract symbol is required")
+
+    underlying = params.underlying.strip().upper()
+    leg = {
+        "instrument-type": "Equity Option",
+        "symbol": contract_symbol,
+        "quantity": int(params.qty),
+    }
+
+    stop_order_type = _normalize_stop_order_type(
+        os.environ.get("TASTYTRADE_STOP_ORDER_TYPE", "Stop Limit")
+    )
+    stop_order = {
+        "order-type": stop_order_type,
+        "time-in-force": os.environ.get("TASTYTRADE_EXIT_TIME_IN_FORCE", "GTC"),
+        "stop-trigger": round_options_price(params.stop_price),
+        "legs": [{**leg, "action": "Sell to Close"}],
+    }
+    if stop_order_type == "Stop Limit":
+        stop_order["price"] = round_options_price(params.stop_limit_price)
+        stop_order["price-effect"] = "Credit"
+
+    return {
+        "type": "OTOCO",
+        "source": os.environ.get("TASTYTRADE_ORDER_SOURCE", "crassus-3.0"),
+        "underlying-symbol": underlying,
+        "trigger-order": {
+            "order-type": "Limit",
+            "price": round_options_price(params.entry_price),
+            "price-effect": "Debit",
+            "time-in-force": os.environ.get("TASTYTRADE_ENTRY_TIME_IN_FORCE", "Day"),
+            "legs": [{**leg, "action": "Buy to Open"}],
+        },
+        "orders": [
+            {
+                "order-type": "Limit",
+                "price": round_options_price(params.take_profit_price),
+                "price-effect": "Credit",
+                "time-in-force": os.environ.get("TASTYTRADE_EXIT_TIME_IN_FORCE", "GTC"),
+                "legs": [{**leg, "action": "Sell to Close"}],
             },
             stop_order,
         ],
@@ -312,6 +387,38 @@ def submit_tastytrade_stock_order(
         logger,
         logging.INFO,
         "Tastytrade stock OTOCO accepted",
+        correlation_id,
+        order_id=order_id,
+        dry_run=dry_run,
+    )
+    return order_id
+
+
+def submit_tastytrade_option_order(
+    client: TastytradeClient,
+    params: TastytradeOptionParams,
+    correlation_id: str,
+) -> str:
+    """Submit or dry-run a Tastytrade equity-option OTOCO order and return an ID."""
+    dry_run = tastytrade_dry_run_enabled()
+    payload = build_tastytrade_option_otoco_order(params)
+    log_structured(
+        logger,
+        logging.INFO,
+        "Submitting Tastytrade option OTOCO order",
+        correlation_id,
+        contract=params.contract_symbol.upper(),
+        underlying=params.underlying.upper(),
+        side=params.side,
+        qty=params.qty,
+        dry_run=dry_run,
+    )
+    response = client.place_complex_order(payload, dry_run=dry_run)
+    order_id = _extract_order_id(response)
+    log_structured(
+        logger,
+        logging.INFO,
+        "Tastytrade option OTOCO accepted",
         correlation_id,
         order_id=order_id,
         dry_run=dry_run,

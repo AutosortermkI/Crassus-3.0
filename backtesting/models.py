@@ -1,9 +1,9 @@
 """
-Crassus 2.5 -- Backtesting data models.
+Crassus 3.0 -- Backtesting data models.
 
 All immutable or semi-mutable dataclasses used by the backtesting engine.
 Kept separate from the live-trading models to avoid coupling the backtest
-to Azure Functions or Alpaca types.
+to Azure Functions or broker-specific transport types.
 """
 
 from __future__ import annotations

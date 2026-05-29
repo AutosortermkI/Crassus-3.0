@@ -1,5 +1,5 @@
 """
-Crassus 2.5 -- Historical data loading for backtesting.
+Crassus 3.0 -- Historical data loading for backtesting.
 
 Reads OHLCV bar data and trade signals from CSV files.
 
@@ -24,8 +24,8 @@ Expected CSV formats
 
 Extension points:
   - Parquet / HDF5 readers
-  - Direct download from Yahoo Finance / Alpaca historical API
-  - Streaming / incremental data feeds
+  - Export adapters for internally approved research datasets
+  - Streaming / incremental CSV ingestion
 """
 
 import csv

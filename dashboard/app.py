@@ -1,5 +1,5 @@
 """
-Crassus 2.5 -- Dashboard Flask application.
+Crassus 3.0 -- Dashboard Flask application.
 
 Web UI for configuring webhook routing, reviewing shared TradingView
 activity, and monitoring the selected broker portfolio data.
@@ -29,14 +29,10 @@ if str(FUNCTION_APP_DIR) not in sys.path:
     sys.path.insert(0, str(FUNCTION_APP_DIR))
 
 from config_manager import (
-    get_config, save_config, save_credentials, save_tastytrade_credentials,
+    get_config, save_config, save_tastytrade_credentials,
     read_env, SECRET_KEYS,
     ensure_dashboard_session_secret, ensure_webhook_token, get_azure_function_activity_url,
     get_azure_function_trade_url, sync_settings_to_azure,
-)
-from alpaca_client import (
-    get_account_summary, get_positions, get_recent_orders,
-    has_credentials, verify_credentials,
 )
 from tastytrade_client import (
     get_account_summary as tt_get_account_summary,
@@ -121,13 +117,7 @@ def _forwarding_target() -> tuple[str, str]:
 
 
 def _selected_broker() -> str:
-    env = read_env()
-    broker = (
-        env.get("ORDER_BROKER")
-        or env.get("BROKER")
-        or "alpaca"
-    ).strip().lower()
-    return "tastytrade" if broker == "tastytrade" else "alpaca"
+    return "tastytrade"
 
 
 def _json_bool(data: dict, key: str, default: bool) -> bool:
@@ -355,18 +345,11 @@ def api_credentials_check():
                 "message": result["error"],
             })
 
-        if not has_credentials():
-            return jsonify({"status": "missing", "broker": "alpaca"})
-        result = verify_credentials()
-        if result["ok"]:
-            return jsonify({
-                "status": "ok",
-                "broker": "alpaca",
-                "account_id": result["account_id"],
-                "paper": result["paper"],
-            })
-        else:
-            return jsonify({"status": "invalid", "broker": "alpaca", "message": result["error"]})
+        return jsonify({
+            "status": "error",
+            "broker": "tastytrade",
+            "message": "Crassus 3.0 only supports Tastytrade credentials.",
+        }), 400
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
 
@@ -433,43 +416,11 @@ def api_credentials_save():
                 "message": "Saved, but authentication failed: " + result["error"],
             })
 
-        api_key = (data.get("api_key") or "").strip()
-        secret_key = (data.get("secret_key") or "").strip()
-        paper = data.get("paper", True)
-
-        if not api_key or not secret_key:
-            return jsonify({
-                "status": "error",
-                "message": "API Key and Secret Key are required.",
-            }), 400
-
-        # Save first so verify_credentials() picks them up
-        save_credentials(api_key, secret_key, paper=paper)
-
-        # Verify they actually work
-        result = verify_credentials()
-        if result["ok"]:
-            # Also sync credentials to Azure
-            azure_result = sync_settings_to_azure({
-                "ALPACA_API_KEY": api_key,
-                "ALPACA_SECRET_KEY": secret_key,
-                "ALPACA_PAPER": "true" if paper else "false",
-            })
-            msg = "Credentials saved and verified."
-            if not azure_result["ok"]:
-                msg += f" (Azure sync failed: {azure_result['error']})"
-            return jsonify({
-                "status": "ok",
-                "broker": "alpaca",
-                "message": msg,
-                "account_id": result["account_id"],
-                "paper": result["paper"],
-            })
-        else:
-            return jsonify({
-                "status": "invalid",
-                "message": "Saved, but authentication failed: " + result["error"],
-            })
+        return jsonify({
+            "status": "error",
+            "broker": "tastytrade",
+            "message": "Crassus 3.0 only supports Tastytrade credentials.",
+        }), 400
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
 
@@ -528,14 +479,11 @@ def api_portfolio():
             summary = tt_get_account_summary()
             return jsonify({"status": "ok", "broker": "tastytrade", "portfolio": summary})
 
-        if not has_credentials():
-            return jsonify({
-                "status": "missing",
-                "broker": "alpaca",
-                "message": "Add Alpaca credentials to enable the broker snapshot.",
-            })
-        summary = get_account_summary()
-        return jsonify({"status": "ok", "broker": "alpaca", "portfolio": summary})
+        return jsonify({
+            "status": "error",
+            "broker": "tastytrade",
+            "message": "Crassus 3.0 only supports Tastytrade portfolio data.",
+        }), 400
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
 
@@ -554,14 +502,11 @@ def api_positions():
             positions = tt_get_positions()
             return jsonify({"status": "ok", "broker": "tastytrade", "positions": positions})
 
-        if not has_credentials():
-            return jsonify({
-                "status": "missing",
-                "broker": "alpaca",
-                "message": "Add Alpaca credentials to enable positions.",
-            })
-        positions = get_positions()
-        return jsonify({"status": "ok", "broker": "alpaca", "positions": positions})
+        return jsonify({
+            "status": "error",
+            "broker": "tastytrade",
+            "message": "Crassus 3.0 only supports Tastytrade positions.",
+        }), 400
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
 
@@ -580,14 +525,11 @@ def api_orders():
             orders = tt_get_recent_orders(limit=20)
             return jsonify({"status": "ok", "broker": "tastytrade", "orders": orders})
 
-        if not has_credentials():
-            return jsonify({
-                "status": "missing",
-                "broker": "alpaca",
-                "message": "Add Alpaca credentials to enable recent orders.",
-            })
-        orders = get_recent_orders(limit=20)
-        return jsonify({"status": "ok", "broker": "alpaca", "orders": orders})
+        return jsonify({
+            "status": "error",
+            "broker": "tastytrade",
+            "message": "Crassus 3.0 only supports Tastytrade orders.",
+        }), 400
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
 
@@ -768,7 +710,7 @@ if __name__ == "__main__":
     # Open browser after Flask starts
     threading.Timer(1.5, open_browser).start()
     print("=" * 50)
-    print("  Crassus 2.5 Dashboard")
+    print("  Crassus 3.0 Dashboard")
     print(f"  http://localhost:{port}")
     print("=" * 50)
     app.run(host="127.0.0.1", port=port, debug=False)

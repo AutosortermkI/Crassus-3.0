@@ -1,14 +1,14 @@
 """
-Crassus 2.5 -- Azure Function entry point.
+Crassus 3.0 -- Azure Function entry point.
 
 HTTP trigger that receives TradingView webhook alerts and routes them
-to stock or options bracket-order logic.
+to Tastytrade stock or explicit-contract options bracket-order logic.
 
 Flow:
   1. Authenticate via ``X-Webhook-Token`` header or ``?token=`` query param
   2. Parse the TradingView ``content`` string
   3. Look up strategy configuration
-  4. Route to stock or options order path
+  4. Route to Tastytrade stock or explicit-contract option order path
   5. Return structured JSON HTTP response
 
 Endpoint: ``POST /api/trade``
@@ -22,8 +22,6 @@ from datetime import datetime, timezone
 from typing import Optional
 
 import azure.functions as func
-from alpaca.trading.client import TradingClient
-from alpaca.common.exceptions import APIError
 
 from parser import parse_webhook_payload, ParseError
 from strategy import (
@@ -32,40 +30,31 @@ from strategy import (
     compute_options_exit_prices,
     UnknownStrategyError,
 )
-from stock_orders import StockBracketParams, submit_stock_order
-from options_screener import (
-    screen_option_contracts,
-    NoContractFoundError,
-)
-from options_orders import OptionsOrderParams, submit_options_entry_order
-from exit_monitor import ExitTarget, register_exit_target, check_options_exits
 from risk import (
     compute_options_qty,
     compute_stock_qty,
     get_max_dollar_risk,
-    get_account_equity,
-    validate_buying_power,
-    validate_position_limit,
     InsufficientBuyingPowerError,
     MaxPositionsExceededError,
 )
 from dedup import is_duplicate_signal
 from safety import (
-    check_trading_safety,
     check_operator_halt,
     check_live_trading_gate,
     LiveTradingNotConfirmedError,
     TradingHaltedError,
     DailyLossLimitExceededError,
 )
-from order_monitor import submit_with_retry, check_stock_orders, cancel_stale_orders
 from tastytrade_orders import (
     TastytradeAPIError,
     TastytradeBracketParams,
     TastytradeConfigurationError,
+    TastytradeOptionParams,
     get_order_broker,
     get_tastytrade_account_equity,
     get_tastytrade_client,
+    resolve_tastytrade_option_symbol,
+    submit_tastytrade_option_order,
     submit_tastytrade_stock_order,
     tastytrade_dry_run_enabled,
     validate_tastytrade_buying_power,
@@ -89,14 +78,7 @@ logger = get_logger(__name__)
 # ------------------------------------------------------------------
 # App settings (Environment Variables)
 # ------------------------------------------------------------------
-ALPACA_API_KEY    = os.environ.get("ALPACA_API_KEY", "")
-ALPACA_SECRET_KEY = os.environ.get("ALPACA_SECRET_KEY", "")
-ALPACA_PAPER      = os.environ.get("ALPACA_PAPER", "true").lower() == "true"
 WEBHOOK_AUTH_TOKEN = os.environ.get("WEBHOOK_AUTH_TOKEN", "")
-
-# Alpaca client -- reused across requests for connection pooling.
-# Module-level init runs once per Azure Functions cold start.
-trading_client = TradingClient(ALPACA_API_KEY, ALPACA_SECRET_KEY, paper=ALPACA_PAPER)
 
 app = func.FunctionApp(http_auth_level=func.AuthLevel.ANONYMOUS)
 
@@ -219,20 +201,6 @@ def trade(req: func.HttpRequest) -> func.HttpResponse:
     try:
         if signal.mode == "stock":
             response = _handle_stock_order(signal, strategy_config, correlation_id)
-        elif signal.mode == "options" and get_order_broker() == "tastytrade":
-            response = _json_response(
-                {
-                    "error": (
-                        "Tastytrade options routing is not integrated yet. "
-                        "Stock alerts can use Tastytrade now; options are blocked "
-                        "to avoid sending unverified contract symbols."
-                    ),
-                    "broker": "tastytrade",
-                    "mode": "options",
-                    "correlation_id": correlation_id,
-                },
-                501,
-            )
         elif signal.mode == "options":
             response = _handle_options_order(signal, strategy_config, correlation_id)
         else:
@@ -241,18 +209,6 @@ def trade(req: func.HttpRequest) -> func.HttpResponse:
                 400,
             )
         _record_activity(data, correlation_id, response, signal=signal)
-        return response
-
-    except APIError as e:
-        log_structured(
-            logger, logging.ERROR, f"Alpaca API error: {e}", correlation_id,
-            symbol=signal.ticker, mode=signal.mode,
-        )
-        response = _json_response(
-            {"error": f"Alpaca API error: {str(e)}", "correlation_id": correlation_id},
-            502,
-        )
-        _record_activity(data, correlation_id, response, signal=signal, parse_error=str(e))
         return response
 
     except TastytradeConfigurationError as e:
@@ -318,139 +274,13 @@ def webhook_activity(req: func.HttpRequest) -> func.HttpResponse:
 
 
 # ======================================================================
-# Timer Trigger: Options exit monitoring (runs every minute)
-# ======================================================================
-
-@app.timer_trigger(schedule="0 */1 * * * *", arg_name="timer",
-                   run_on_startup=False)
-def check_options_exits_timer(timer: func.TimerRequest) -> None:
-    """Poll open options positions and submit exit orders at TP/SL."""
-    correlation_id = generate_correlation_id()
-    log_structured(logger, logging.INFO, "Options exit monitor tick", correlation_id)
-    try:
-        actions = check_options_exits(trading_client)
-        if actions:
-            log_structured(
-                logger, logging.INFO,
-                f"Exit monitor actions: {len(actions)}",
-                correlation_id,
-                actions=json.dumps(actions),
-            )
-    except Exception as e:
-        log_structured(logger, logging.ERROR, f"Exit monitor error: {e}", correlation_id)
-
-
-# ======================================================================
-# Timer Trigger: Stock order status monitoring (runs every 5 minutes)
-# ======================================================================
-
-@app.timer_trigger(schedule="0 */5 * * * *", arg_name="timer",
-                   run_on_startup=False)
-def check_stock_orders_timer(timer: func.TimerRequest) -> None:
-    """Poll open stock orders for status changes and cancel stale orders."""
-    correlation_id = generate_correlation_id()
-    log_structured(logger, logging.INFO, "Stock order monitor tick", correlation_id)
-    try:
-        events = check_stock_orders(trading_client, correlation_id)
-        if events:
-            log_structured(
-                logger, logging.INFO,
-                f"Order status events: {len(events)}",
-                correlation_id,
-            )
-
-        # Cancel unfilled orders older than configured minutes (default 120)
-        stale_minutes = int(os.environ.get("STALE_ORDER_MINUTES", "120"))
-        cancelled = cancel_stale_orders(trading_client, stale_minutes, correlation_id)
-        if cancelled:
-            log_structured(
-                logger, logging.INFO,
-                f"Cancelled {len(cancelled)} stale orders",
-                correlation_id,
-            )
-    except Exception as e:
-        log_structured(logger, logging.ERROR, f"Order monitor error: {e}", correlation_id)
-
-
-# ======================================================================
 # Internal route handlers
 # ======================================================================
 
 def _handle_stock_order(signal, strategy_config, correlation_id: str) -> func.HttpResponse:
-    """Process a stock bracket order with full production safety checks."""
-    if get_order_broker() == "tastytrade":
-        return _handle_tastytrade_stock_order(signal, strategy_config, correlation_id)
-
-    # -- Pre-flight: position limit check --
-    try:
-        validate_position_limit(trading_client, correlation_id)
-    except MaxPositionsExceededError as e:
-        log_structured(logger, logging.WARNING, str(e), correlation_id)
-        return _json_response({"error": str(e), "correlation_id": correlation_id}, 429)
-
-    # Compute bracket prices from strategy config
-    tp, stop, stop_limit = compute_stock_bracket_prices(
-        entry_price=signal.price,
-        side=signal.side,
-        config=strategy_config,
-    )
-
-    # Equity-based sizing: fetch account equity for risk_pct mode
-    try:
-        equity = get_account_equity(trading_client)
-    except Exception as e:
-        log_structured(logger, logging.ERROR, f"Failed to fetch equity: {e}", correlation_id)
-        equity = None
-
-    qty = compute_stock_qty(
-        entry_price=signal.price,
-        stop_loss_pct=strategy_config.stock_sl_pct,
-        account_equity=equity,
-    )
-
-    # -- Pre-flight: buying power check --
-    required_dollars = qty * signal.price
-    try:
-        validate_buying_power(trading_client, required_dollars, correlation_id)
-    except InsufficientBuyingPowerError as e:
-        return _json_response({"error": str(e), "correlation_id": correlation_id}, 422)
-
-    params = StockBracketParams(
-        symbol=signal.ticker,
-        side=signal.side,
-        qty=qty,
-        entry_price=signal.price,
-        take_profit_price=tp,
-        stop_price=stop,
-        stop_limit_price=stop_limit,
-    )
-
-    # Submit with retry on transient failures
-    order_id = submit_with_retry(
-        lambda: submit_stock_order(trading_client, params, correlation_id),
-        correlation_id,
-    )
-
-    log_structured(
-        logger, logging.INFO, "Stock order completed", correlation_id,
-        order_id=order_id, symbol=signal.ticker,
-        side=signal.side, strategy=signal.strategy,
-    )
-
-    return _json_response({
-        "status": "ok",
-        "mode": "stock",
-        "order_id": order_id,
-        "symbol": signal.ticker,
-        "side": signal.side,
-        "qty": qty,
-        "entry_price": round_stock_price(signal.price),
-        "take_profit": round_stock_price(tp),
-        "stop_loss": round_stock_price(stop),
-        "stop_limit": round_stock_price(stop_limit),
-        "strategy": signal.strategy,
-        "correlation_id": correlation_id,
-    }, 200)
+    """Process a stock bracket order with Tastytrade safety checks."""
+    get_order_broker()
+    return _handle_tastytrade_stock_order(signal, strategy_config, correlation_id)
 
 
 def _handle_tastytrade_stock_order(signal, strategy_config, correlation_id: str) -> func.HttpResponse:
@@ -524,104 +354,76 @@ def _handle_tastytrade_stock_order(signal, strategy_config, correlation_id: str)
 
 
 def _handle_options_order(signal, strategy_config, correlation_id: str) -> func.HttpResponse:
-    """Process an options order with contract screening and risk sizing."""
+    """Process an explicit-contract Tastytrade options OTOCO order."""
+    get_order_broker()
 
-    # -- Pre-flight: position limit check --
     try:
-        validate_position_limit(trading_client, correlation_id)
-    except MaxPositionsExceededError as e:
-        log_structured(logger, logging.WARNING, str(e), correlation_id)
-        return _json_response({"error": str(e), "correlation_id": correlation_id}, 429)
-
-    # 1. Screen for the best options contract
-    try:
-        contract = screen_option_contracts(
-            client=trading_client,
-            underlying=signal.ticker,
-            side=signal.side,
-            entry_price=signal.price,
-            correlation_id=correlation_id,
-        )
-    except NoContractFoundError as e:
-        log_structured(
-            logger, logging.WARNING, f"No contract found: {e}", correlation_id,
-            symbol=signal.ticker,
-        )
+        contract_symbol = _resolve_signal_option_symbol(signal)
+    except ValueError as e:
         return _json_response(
-            {"error": f"No suitable options contract: {str(e)}", "correlation_id": correlation_id},
+            {"error": str(e), "broker": "tastytrade", "mode": "options", "correlation_id": correlation_id},
             400,
         )
 
-    # 2. Compute exit targets (% of premium)
+    client = get_tastytrade_client()
+
+    try:
+        validate_tastytrade_position_limit(client, correlation_id)
+    except MaxPositionsExceededError as e:
+        log_structured(logger, logging.WARNING, str(e), correlation_id)
+        return _json_response({"error": str(e), "broker": "tastytrade", "correlation_id": correlation_id}, 429)
+
     tp_price, sl_price = compute_options_exit_prices(
-        premium=contract.premium,
+        premium=signal.price,
         side=signal.side,
         config=strategy_config,
     )
 
-    # 3. Risk sizing
     max_risk = get_max_dollar_risk()
     qty = compute_options_qty(
         max_dollar_risk=max_risk,
         stop_loss_pct=strategy_config.options_sl_pct,
-        premium_price=contract.premium,
+        premium_price=signal.price,
     )
 
-    # -- Pre-flight: buying power check --
-    required_dollars = qty * contract.premium * 100.0
+    required_dollars = qty * signal.price * 100.0
     try:
-        validate_buying_power(trading_client, required_dollars, correlation_id)
+        validate_tastytrade_buying_power(client, required_dollars, correlation_id)
     except InsufficientBuyingPowerError as e:
-        return _json_response({"error": str(e), "correlation_id": correlation_id}, 422)
+        return _json_response({"error": str(e), "broker": "tastytrade", "correlation_id": correlation_id}, 422)
 
-    # 4. Submit entry order
-    params = OptionsOrderParams(
-        contract_symbol=contract.symbol,
+    params = TastytradeOptionParams(
+        contract_symbol=contract_symbol,
         underlying=signal.ticker,
         side=signal.side,
         qty=qty,
-        limit_price=contract.premium,
+        entry_price=signal.price,
         take_profit_price=tp_price,
-        stop_loss_price=sl_price,
+        stop_price=sl_price,
+        stop_limit_price=sl_price,
     )
-
-    order_id = submit_with_retry(
-        lambda: submit_options_entry_order(trading_client, params, correlation_id),
-        correlation_id,
-    )
-
-    # Register TP/SL targets so the exit monitor can track this position
-    register_exit_target(ExitTarget(
-        contract_symbol=contract.symbol,
-        underlying=signal.ticker,
-        qty=qty,
-        entry_price=contract.premium,
-        take_profit_price=tp_price,
-        stop_loss_price=sl_price,
-        correlation_id=correlation_id,
-    ))
+    order_id = submit_tastytrade_option_order(client, params, correlation_id)
 
     log_structured(
-        logger, logging.INFO, "Options order completed", correlation_id,
-        order_id=order_id, contract=contract.symbol,
+        logger, logging.INFO, "Tastytrade option order completed", correlation_id,
+        order_id=order_id, contract=contract_symbol,
         underlying=signal.ticker, side=signal.side, strategy=signal.strategy,
+        dry_run=tastytrade_dry_run_enabled(),
     )
 
     return _json_response({
         "status": "ok",
+        "broker": "tastytrade",
+        "dry_run": tastytrade_dry_run_enabled(),
         "mode": "options",
         "order_id": order_id,
-        "contract": contract.symbol,
+        "contract": contract_symbol,
         "underlying": signal.ticker,
         "side": signal.side,
         "qty": qty,
-        "premium": round_options_price(contract.premium),
+        "premium": round_options_price(signal.price),
         "take_profit": round_options_price(tp_price),
         "stop_loss": round_options_price(sl_price),
-        "strike": contract.strike,
-        "expiration": contract.expiration.isoformat(),
-        "dte": contract.dte,
-        "contract_type": contract.contract_type,
         "strategy": signal.strategy,
         "max_dollar_risk": max_risk,
         "correlation_id": correlation_id,
@@ -655,6 +457,10 @@ def _record_activity(
             "mode": signal.mode,
             "volume": signal.volume,
             "time": signal.time,
+            "option_symbol": signal.option_symbol,
+            "option_expiration": signal.option_expiration,
+            "option_type": signal.option_type,
+            "option_strike": signal.option_strike,
         }
 
     event = {
@@ -677,9 +483,27 @@ def _record_activity(
 
 
 def _check_request_safety(correlation_id: str) -> bool:
-    if get_order_broker() == "tastytrade":
-        return check_tastytrade_trading_safety(correlation_id)
-    return check_trading_safety(trading_client, correlation_id)
+    get_order_broker()
+    return check_tastytrade_trading_safety(correlation_id)
+
+
+def _resolve_signal_option_symbol(signal) -> str:
+    try:
+        return resolve_tastytrade_option_symbol(
+            {
+                "option_symbol": signal.option_symbol,
+                "contract_symbol": signal.option_symbol,
+                "underlying": signal.ticker,
+                "expiration": signal.option_expiration,
+                "option_type": signal.option_type,
+                "strike": signal.option_strike,
+            }
+        )
+    except ValueError as exc:
+        raise ValueError(
+            "Tastytrade options alerts require option_symbol, or expiration, "
+            "option_type, and strike fields."
+        ) from exc
 
 
 def check_tastytrade_trading_safety(correlation_id: str) -> bool:

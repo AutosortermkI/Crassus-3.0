@@ -1,5 +1,5 @@
 """
-Crassus 2.5 -- Dashboard configuration manager.
+Crassus 3.0 -- Dashboard configuration manager.
 
 Reads and writes the root .env file with full parameter metadata
 for the dashboard UI.
@@ -38,12 +38,12 @@ except ImportError:  # pragma: no cover - depends on optional dashboard deps
 ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
 
 AZURE_DEFAULTS = {
-    "AZURE_FUNCTION_APP_NAME": "crassus-25",
+    "AZURE_FUNCTION_APP_NAME": "crassus-30",
     "AZURE_FUNCTION_BASE_URL": "",
     "AZURE_SUBSCRIPTION_ID": "",
     "AZURE_RESOURCE_GROUP": "CRG",
     "AZURE_LOCATION": "eastus",
-    "AZURE_STORAGE_ACCOUNT": "crassusstorage25",
+    "AZURE_STORAGE_ACCOUNT": "crassusstorage30",
     "AZURE_DASHBOARD_APP_NAME": "",
     "AZURE_DASHBOARD_PLAN_NAME": "",
     "AZURE_DASHBOARD_SKU": "F1",
@@ -65,14 +65,7 @@ PARAM_DEFINITIONS = OrderedDict([
         "group": "General Settings",
         "type": "text",
         "default": "tastytrade",
-        "description": "Broker used for live webhook execution: tastytrade or alpaca",
-    }),
-    ("ALPACA_PAPER", {
-        "label": "Paper Trading Mode",
-        "group": "General Settings",
-        "type": "bool",
-        "default": "true",
-        "description": "true = paper trading (no real money), false = live trading",
+        "description": "Execution broker. Crassus 3.0 supports tastytrade only.",
     }),
     ("DEFAULT_STOCK_QTY", {
         "label": "Default Stock Quantity",
@@ -324,69 +317,69 @@ PARAM_DEFINITIONS = OrderedDict([
         "description": "Stop-loss as % of premium paid",
     }),
 
-    # --- Options Screening ---
+    # --- Options Contract Alert Requirements ---
     ("OPTIONS_DTE_MIN", {
         "label": "Min Days to Expiration",
-        "group": "Options Screening",
+        "group": "Options Contract Alerts",
         "type": "int",
         "default": "14",
-        "description": "Minimum DTE for contract screening",
+        "description": "Reference minimum DTE for TradingView alerts that generate option contracts",
     }),
     ("OPTIONS_DTE_MAX", {
         "label": "Max Days to Expiration",
-        "group": "Options Screening",
+        "group": "Options Contract Alerts",
         "type": "int",
         "default": "45",
-        "description": "Maximum DTE for contract screening",
+        "description": "Reference maximum DTE for TradingView alerts that generate option contracts",
     }),
     ("OPTIONS_DELTA_MIN", {
         "label": "Min Absolute Delta",
-        "group": "Options Screening",
+        "group": "Options Contract Alerts",
         "type": "float",
         "default": "0.30",
-        "description": "Minimum delta (0.0 - 1.0) for filtering",
+        "description": "Reference minimum delta for upstream option selection",
     }),
     ("OPTIONS_DELTA_MAX", {
         "label": "Max Absolute Delta",
-        "group": "Options Screening",
+        "group": "Options Contract Alerts",
         "type": "float",
         "default": "0.70",
-        "description": "Maximum delta (0.0 - 1.0) for filtering",
+        "description": "Reference maximum delta for upstream option selection",
     }),
     ("OPTIONS_MIN_OI", {
         "label": "Min Open Interest",
-        "group": "Options Screening",
+        "group": "Options Contract Alerts",
         "type": "int",
         "default": "100",
-        "description": "Minimum open interest threshold",
+        "description": "Reference minimum open interest for upstream option selection",
     }),
     ("OPTIONS_MIN_VOLUME", {
         "label": "Min Daily Volume",
-        "group": "Options Screening",
+        "group": "Options Contract Alerts",
         "type": "int",
         "default": "10",
-        "description": "Minimum daily trading volume",
+        "description": "Reference minimum daily volume for upstream option selection",
     }),
     ("OPTIONS_MAX_SPREAD_PCT", {
         "label": "Max Bid-Ask Spread %",
-        "group": "Options Screening",
+        "group": "Options Contract Alerts",
         "type": "float",
         "default": "5.0",
-        "description": "Maximum spread as % of mid price",
+        "description": "Reference maximum spread for upstream option selection",
     }),
     ("OPTIONS_MIN_PRICE", {
         "label": "Min Premium ($)",
-        "group": "Options Screening",
+        "group": "Options Contract Alerts",
         "type": "float",
         "default": "0.50",
-        "description": "Minimum option premium in dollars",
+        "description": "Reference minimum option premium for upstream option selection",
     }),
     ("OPTIONS_MAX_PRICE", {
         "label": "Max Premium ($)",
-        "group": "Options Screening",
+        "group": "Options Contract Alerts",
         "type": "float",
         "default": "50.0",
-        "description": "Maximum option premium in dollars",
+        "description": "Reference maximum option premium for upstream option selection",
     }),
 
     # --- Risk & Data ---
@@ -423,7 +416,7 @@ PARAM_DEFINITIONS = OrderedDict([
         "group": "Risk & Data",
         "type": "text",
         "default": "",
-        "description": "Set to 'yes' to confirm live trading when Paper Trading Mode is off. Required safety gate for real-money trades",
+        "description": "Set to 'yes' to confirm live trading when TASTYTRADE_IS_TEST is false. Required safety gate for real-money trades",
     }),
     ("TASTYTRADE_PREVIOUS_NET_LIQUIDATING_VALUE", {
         "label": "Tastytrade Prior Net Liq",
@@ -453,33 +446,10 @@ PARAM_DEFINITIONS = OrderedDict([
         "default": "0.05",
         "description": "Annualized rate for Black-Scholes (e.g. 0.05 = 5%)",
     }),
-    ("YAHOO_ENABLED", {
-        "label": "Yahoo Finance Enabled",
-        "group": "Risk & Data",
-        "type": "bool",
-        "default": "true",
-        "description": "Use Yahoo Finance for richer options market data",
-    }),
-    ("YAHOO_RETRY_COUNT", {
-        "label": "Yahoo Retry Count",
-        "group": "Risk & Data",
-        "type": "int",
-        "default": "5",
-        "description": "Max retries for Yahoo Finance API requests",
-    }),
-    ("YAHOO_BACKOFF_BASE", {
-        "label": "Yahoo Backoff Base (s)",
-        "group": "Risk & Data",
-        "type": "int",
-        "default": "2",
-        "description": "Exponential backoff base in seconds",
-    }),
 ])
 
 # Keys that are secrets and should not be exposed in the config editor
 SECRET_KEYS = {
-    "ALPACA_API_KEY",
-    "ALPACA_SECRET_KEY",
     "TASTYTRADE_CLIENT_SECRET",
     "TASTYTRADE_REFRESH_TOKEN",
     "WEBHOOK_AUTH_TOKEN",
@@ -541,7 +511,7 @@ def ensure_env_file() -> None:
         return
 
     lines = [
-        "# Crassus 2.5 -- Environment Configuration\n",
+        "# Crassus 3.0 -- Environment Configuration\n",
         "# Generated by dashboard bootstrap\n",
         "\n",
     ]
@@ -607,46 +577,6 @@ def get_config() -> dict:
             "value": env_values.get(key, meta["default"]),
         }
     return config
-
-
-def save_credentials(api_key: str, secret_key: str, webhook_token: str = "",
-                     paper: bool = True) -> None:
-    """Write Alpaca credentials to .env, creating the file if needed.
-
-    Preserves existing non-credential settings. If the file doesn't exist,
-    generates a full default .env.
-    """
-    cred_map = {
-        "ALPACA_API_KEY": api_key,
-        "ALPACA_SECRET_KEY": secret_key,
-        "ALPACA_PAPER": "true" if paper else "false",
-    }
-    if webhook_token:
-        cred_map["WEBHOOK_AUTH_TOKEN"] = webhook_token
-
-    if not _can_persist_local_env():
-        return
-
-    if not ENV_PATH.exists():
-        # Generate a fresh .env with credentials + all defaults
-        lines = [
-            "# Crassus 2.5 -- Environment Configuration\n",
-            "# Generated by dashboard setup\n",
-            "\n",
-        ]
-        # Credentials first
-        for k, v in cred_map.items():
-            lines.append(f"{k}={v}\n")
-        lines.append("\n")
-        # Then all parameter defaults
-        for key, meta in PARAM_DEFINITIONS.items():
-            if key not in cred_map:
-                lines.append(f"{key}={meta['default']}\n")
-        with open(ENV_PATH, "w") as f:
-            f.writelines(lines)
-    else:
-        # Update existing file in-place
-        save_config(cred_map, allow_secret_keys=True)
 
 
 def save_tastytrade_credentials(

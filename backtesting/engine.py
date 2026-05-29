@@ -1,5 +1,5 @@
 """
-Crassus 2.5 -- Backtesting engine.
+Crassus 3.0 -- Backtesting engine.
 
 Orchestrates the bar-by-bar replay of historical data through the
 simulated broker using the same strategy logic as the live system.

@@ -1,5 +1,5 @@
 /* ================================================================
-   Crassus 2.5 — Dashboard Application
+   Crassus 3.0 - Dashboard Application
    ================================================================ */
 
 (function () {
@@ -466,7 +466,7 @@
                 const badge = document.getElementById('tradingBadge');
 
                 if (data.status === 'ok') {
-                    const broker = data.broker === 'tastytrade' ? 'Tastytrade' : 'Alpaca';
+                    const broker = 'Tastytrade';
                     const mode = data.paper ? 'Cert/Sandbox' : 'Live';
                     const dryRun = data.dry_run ? ' · Dry Run' : '';
                     statusBox.innerHTML = '<span class="status-pill status-success">Connected</span> ' +

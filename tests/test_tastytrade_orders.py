@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -7,9 +8,13 @@ from tastytrade_orders import (
     TastytradeBracketParams,
     TastytradeClient,
     TastytradeConfig,
+    TastytradeOptionParams,
     build_tastytrade_equity_otoco_order,
+    build_tastytrade_option_otoco_order,
+    get_order_broker,
     get_tastytrade_account_equity,
     resolve_tastytrade_option_symbol,
+    submit_tastytrade_option_order,
     validate_tastytrade_buying_power,
     validate_tastytrade_position_limit,
 )
@@ -85,6 +90,78 @@ def test_resolve_tastytrade_option_symbol_builds_padded_occ_symbol():
     )
 
     assert symbol == "AAPL  260117C00190000"
+
+
+def test_order_broker_is_tastytrade_only(monkeypatch):
+    monkeypatch.delenv("ORDER_BROKER", raising=False)
+    monkeypatch.delenv("BROKER", raising=False)
+
+    assert get_order_broker() == "tastytrade"
+
+    monkeypatch.setenv("ORDER_BROKER", "legacy")
+    with pytest.raises(ValueError, match="only supports tastytrade"):
+        get_order_broker()
+
+
+def test_build_buy_option_otoco_payload_uses_tastytrade_option_bracket_shape():
+    params = TastytradeOptionParams(
+        contract_symbol="AAPL  260117C00190000",
+        underlying="AAPL",
+        side="buy",
+        qty=2,
+        entry_price=4.25,
+        take_profit_price=5.10,
+        stop_price=3.80,
+        stop_limit_price=3.75,
+    )
+
+    payload = build_tastytrade_option_otoco_order(params)
+
+    assert payload["type"] == "OTOCO"
+    assert payload["underlying-symbol"] == "AAPL"
+    assert payload["trigger-order"]["order-type"] == "Limit"
+    assert payload["trigger-order"]["price"] == 4.25
+    assert payload["trigger-order"]["price-effect"] == "Debit"
+    assert payload["trigger-order"]["legs"] == [
+        {
+            "instrument-type": "Equity Option",
+            "symbol": "AAPL  260117C00190000",
+            "quantity": 2,
+            "action": "Buy to Open",
+        }
+    ]
+    assert payload["orders"][0]["order-type"] == "Limit"
+    assert payload["orders"][0]["price"] == 5.10
+    assert payload["orders"][0]["price-effect"] == "Credit"
+    assert payload["orders"][0]["legs"][0]["action"] == "Sell to Close"
+    assert payload["orders"][1]["order-type"] == "Stop Limit"
+    assert payload["orders"][1]["stop-trigger"] == 3.80
+    assert payload["orders"][1]["price"] == 3.75
+    assert payload["orders"][1]["price-effect"] == "Credit"
+    assert payload["orders"][1]["legs"][0]["action"] == "Sell to Close"
+
+
+def test_submit_tastytrade_option_order_uses_complex_order_endpoint(monkeypatch):
+    monkeypatch.setenv("TASTYTRADE_DRY_RUN", "true")
+    client = SimpleNamespace(place_complex_order=MagicMock(return_value={"order": {"id": "opt-123"}}))
+    params = TastytradeOptionParams(
+        contract_symbol="AAPL  260117C00190000",
+        underlying="AAPL",
+        side="buy",
+        qty=1,
+        entry_price=4.25,
+        take_profit_price=5.10,
+        stop_price=3.80,
+        stop_limit_price=3.75,
+    )
+
+    order_id = submit_tastytrade_option_order(client, params, "corr")
+
+    assert order_id == "opt-123"
+    client.place_complex_order.assert_called_once()
+    assert client.place_complex_order.call_args.kwargs["dry_run"] is True
+    payload = client.place_complex_order.call_args.args[0]
+    assert payload["trigger-order"]["legs"][0]["instrument-type"] == "Equity Option"
 
 
 def test_tastytrade_client_uses_complex_order_dry_run_path_and_bearer_token():

@@ -1,5 +1,5 @@
 """
-Crassus 2.5 -- Backtesting performance metrics.
+Crassus 3.0 -- Backtesting performance metrics.
 
 Computes standard quantitative trading metrics from a completed backtest:
 

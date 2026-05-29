@@ -1,5 +1,5 @@
 """
-Crassus 2.5 -- Signal deduplication.
+Crassus 3.0 -- Signal deduplication.
 
 Prevents duplicate orders when TradingView fires the same webhook twice.
 Uses an in-memory cache with TTL (time-to-live) expiry, and when running in

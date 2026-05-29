@@ -12,7 +12,7 @@ if not exist ".venv" (
     call .venv\Scripts\activate
 )
 
-python -c "import flask, requests, alpaca" >nul 2>&1
+python -c "import flask, requests" >nul 2>&1
 if %ERRORLEVEL% neq 0 (
     pip install -r requirements-dashboard.txt --quiet
 )

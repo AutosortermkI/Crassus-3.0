@@ -1,5 +1,5 @@
 """
-Crassus 2.5 -- Self-contained strategy configuration for backtesting.
+Crassus 3.0 -- Self-contained strategy configuration for backtesting.
 
 This is a standalone copy of the strategy configuration and bracket-price
 computation logic.  It mirrors ``function_app/strategy.py`` but has **no

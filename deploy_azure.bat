@@ -2,7 +2,7 @@
 setlocal enabledelayedexpansion
 
 echo ====================================
-echo   Crassus 2.5 — Azure Deployment
+echo   Crassus 3.0 - Azure Deployment
 echo ====================================
 echo.
 
@@ -37,8 +37,8 @@ REM Configuration defaults (can be overridden in .env)
 REM ------------------------------------------------------------------
 set DEFAULT_RESOURCE_GROUP=CRG
 set DEFAULT_LOCATION=eastus
-set DEFAULT_STORAGE_ACCOUNT=crassusstorage25
-set DEFAULT_FUNCTION_APP_NAME=crassus-25
+set DEFAULT_STORAGE_ACCOUNT=crassusstorage30
+set DEFAULT_FUNCTION_APP_NAME=crassus-30
 set DEFAULT_DASHBOARD_SKU=F1
 set DASHBOARD_FALLBACK_LOCATIONS=eastus westus2 centralus westus northeurope westeurope
 set PYTHON_VERSION=3.11
@@ -57,8 +57,6 @@ if not exist "%ENV_FILE%" (
 )
 
 call :load_env_var ORDER_BROKER
-call :load_env_var ALPACA_API_KEY
-call :load_env_var ALPACA_SECRET_KEY
 call :load_env_var TASTYTRADE_ACCOUNT_NUMBER
 call :load_env_var TASTYTRADE_CLIENT_SECRET
 call :load_env_var TASTYTRADE_REFRESH_TOKEN
@@ -89,29 +87,23 @@ if not defined ORDER_BROKER set ORDER_BROKER=tastytrade
 if not defined TASTYTRADE_IS_TEST set TASTYTRADE_IS_TEST=true
 if not defined TASTYTRADE_DRY_RUN set TASTYTRADE_DRY_RUN=true
 
-if /I "!ORDER_BROKER!"=="tastytrade" (
-    if not defined TASTYTRADE_ACCOUNT_NUMBER (
-        echo [WARN] Tastytrade credentials are not set locally.
-        echo        Deployment will continue with stock execution unconfigured.
-        echo        Open the hosted dashboard after deployment to enter and sync Tastytrade credentials.
-    ) else if not defined TASTYTRADE_CLIENT_SECRET (
-        echo [WARN] Tastytrade credentials are not set locally.
-        echo        Deployment will continue with stock execution unconfigured.
-        echo        Open the hosted dashboard after deployment to enter and sync Tastytrade credentials.
-    ) else if not defined TASTYTRADE_REFRESH_TOKEN (
-        echo [WARN] Tastytrade credentials are not set locally.
-        echo        Deployment will continue with stock execution unconfigured.
-        echo        Open the hosted dashboard after deployment to enter and sync Tastytrade credentials.
-    )
-) else (
-    if not defined ALPACA_API_KEY (
-        echo [ERROR] ALPACA_API_KEY and ALPACA_SECRET_KEY must be set in .env when ORDER_BROKER is not tastytrade
-        exit /b 1
-    )
-    if not defined ALPACA_SECRET_KEY (
-        echo [ERROR] ALPACA_API_KEY and ALPACA_SECRET_KEY must be set in .env when ORDER_BROKER is not tastytrade
-        exit /b 1
-    )
+if /I not "!ORDER_BROKER!"=="tastytrade" (
+    echo [ERROR] Crassus 3.0 only supports ORDER_BROKER=tastytrade.
+    exit /b 1
+)
+
+if not defined TASTYTRADE_ACCOUNT_NUMBER (
+    echo [WARN] Tastytrade credentials are not set locally.
+    echo        Deployment will continue with broker execution unconfigured.
+    echo        Open the hosted dashboard after deployment to enter and sync Tastytrade credentials.
+) else if not defined TASTYTRADE_CLIENT_SECRET (
+    echo [WARN] Tastytrade credentials are not set locally.
+    echo        Deployment will continue with broker execution unconfigured.
+    echo        Open the hosted dashboard after deployment to enter and sync Tastytrade credentials.
+) else if not defined TASTYTRADE_REFRESH_TOKEN (
+    echo [WARN] Tastytrade credentials are not set locally.
+    echo        Deployment will continue with broker execution unconfigured.
+    echo        Open the hosted dashboard after deployment to enter and sync Tastytrade credentials.
 )
 
 if not defined WEBHOOK_AUTH_TOKEN (
