@@ -7,13 +7,15 @@ if [ ! -d "$DIR/.venv" ]; then
     python3 -m venv "$DIR/.venv"
     source "$DIR/.venv/bin/activate"
     pip install -r "$DIR/function_app/requirements.txt" --quiet
+    pip install -r "$DIR/requirements-dashboard.txt" --quiet
     pip install pytest --quiet
 else
     source "$DIR/.venv/bin/activate"
 fi
 
-if ! python -c "import scipy, pytest" >/dev/null 2>&1; then
+if ! python -c "import flask, scipy, pytest" >/dev/null 2>&1; then
     pip install -r "$DIR/function_app/requirements.txt" --quiet
+    pip install -r "$DIR/requirements-dashboard.txt" --quiet
     pip install pytest --quiet
 fi
 
