@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crassus 2.5</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+</head>
+<body>
+
+<div class="header">
+    <div class="header-left">
+        <h1>Crassus <span>2.5</span></h1>
+    </div>
+    <div class="header-actions">
+        <span id="tradingBadge" class="badge badge-neutral">Webhook Ready</span>
+        {% if dashboard_auth_enabled %}
+        <form class="logout-form" method="post" action="/logout">
+            <button class="btn btn-secondary btn-sm" type="submit">Log Out</button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+<nav class="tab-nav">
+    <button class="tab-btn active" data-tab="webhooks">Webhooks</button>
+    <button class="tab-btn" data-tab="portfolio">Portfolio</button>
+    <button class="tab-btn" data-tab="settings">Settings</button>
+</nav>
+
+<div class="container">
+
+    <!-- ============================================================
+         TAB 1: Webhooks
+         ============================================================ -->
+    <div id="panel-webhooks" class="tab-panel active">
+
+        <div class="layout-main-side">
+            <div class="stack">
+                <!-- Webhook Inbox -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>
+                            TradingView Inbox
+                            <span id="webhookForwardStatus" class="status-pill status-warning">Loading...</span>
+                        </h2>
+                    </div>
+                    <p class="card-description">
+                        Paste the webhook URL below into TradingView. Alerts are recorded and optionally forwarded to your Azure Function App for execution.
+                    </p>
+
+                    <div class="field-row">
+                        <label>Webhook URL</label>
+                        <div class="value-row">
+                            <div id="webhookUrl" class="mono-box">Loading...</div>
+                            <button class="btn btn-secondary btn-icon" onclick="copyToClipboard('webhookUrl')" title="Copy">Copy</button>
+                        </div>
+                    </div>
+
+                    <div class="field-row">
+                        <label>Full URL (Token Included)</label>
+                        <div class="value-row">
+                            <div id="webhookFullUrl" class="mono-box">Loading...</div>
+                            <button class="btn btn-secondary btn-icon" onclick="copyToClipboard('webhookFullUrl')" title="Copy">Copy</button>
+                        </div>
+                    </div>
+
+                    <div class="field-row">
+                        <label>Webhook Token</label>
+                        <div class="value-row">
+                            <div id="webhookToken" class="mono-box">Loading...</div>
+                            <button class="btn btn-secondary btn-icon" onclick="copyToClipboard('webhookToken')" title="Copy">Copy</button>
+                            <button class="btn btn-secondary btn-icon" onclick="generateToken()" title="Generate new token">New</button>
+                        </div>
+                    </div>
+
+                    <div class="field-row">
+                        <label>Execution Endpoint</label>
+                        <div id="webhookForwardTarget" class="status-box">Loading...</div>
+                    </div>
+
+                    <div class="section-label">Recommended TradingView JSON</div>
+                    <div class="template-tabs" id="templateTabs">
+                        <div class="template-tab active" onclick="setTemplate('stockBuy', this)">Stock Buy</div>
+                        <div class="template-tab" onclick="setTemplate('stockSell', this)">Stock Sell</div>
+                        <div class="template-tab" onclick="setTemplate('optionsBuy', this)">Options Buy</div>
+                        <div class="template-tab" onclick="setTemplate('optionsSell', this)">Options Sell</div>
+                    </div>
+
+                    <pre id="webhookTemplate" class="json-box"></pre>
+
+                    <div class="button-row" style="margin-top: 12px;">
+                        <button class="btn btn-secondary" onclick="copyToClipboard('webhookTemplate')">Copy JSON</button>
+                        <button class="btn btn-primary" id="webhookTestBtn" onclick="testWebhook()">Send Test Alert</button>
+                        <button class="btn btn-danger" onclick="clearWebhooks()">Clear Snapshots</button>
+                    </div>
+                </div>
+
+                <!-- Latest Snapshot -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>Latest Webhook Snapshot</h2>
+                    </div>
+                    <p class="card-description">
+                        Each incoming alert is stored as-is, plus a normalized summary showing side, strategy, mode, and forwarding outcome.
+                    </p>
+
+                    <div id="latestSnapshotEmpty" class="empty-state">
+                        Waiting for the first TradingView alert.
+                    </div>
+
+                    <div id="latestSnapshotContent" class="hidden">
+                        <div id="latestSummary" class="signal-grid"></div>
+                        <div class="button-row" style="margin-bottom: 14px;">
+                            <span id="latestParseStatus" class="status-pill status-warning">Pending</span>
+                            <span id="latestForwardPill" class="status-pill status-warning">Pending</span>
+                        </div>
+                        <div class="snapshot-grid">
+                            <div>
+                                <div class="section-label">Raw Payload</div>
+                                <pre id="latestPayload" class="json-box"></pre>
+                            </div>
+                            <div>
+                                <div class="section-label">Forward Result</div>
+                                <pre id="latestForward" class="json-box"></pre>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sidebar -->
+            <div class="stack">
+                <!-- Active Webhooks -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>
+                            Active Webhooks
+                            <span id="activeCount" class="count-pill">0</span>
+                        </h2>
+                    </div>
+                    <p class="card-description">
+                        Grouped alert signatures within the configured active window.
+                    </p>
+                    <div id="activeWebhooks" class="sidebar-list">
+                        <div class="empty-state">No active webhooks yet.</div>
+                    </div>
+                </div>
+
+                <!-- Broker Connection -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>Broker Connection</h2>
+                    </div>
+                    <p class="card-description">
+                        Connect Tastytrade for stock OTOCO execution, portfolio data, positions, and order history.
+                    </p>
+
+                    <div id="brokerStatus" class="status-box" style="margin-bottom: 14px;">
+                        Checking broker status...
+                    </div>
+
+                    <div class="field-row">
+                        <label for="setupAccountNumber">Account Number</label>
+                        <input class="input" type="text" id="setupAccountNumber" placeholder="5WT..." autocomplete="off" spellcheck="false">
+                    </div>
+
+                    <div class="field-row">
+                        <label for="setupClientSecret">OAuth Client Secret</label>
+                        <input class="input" type="password" id="setupClientSecret" placeholder="Tastytrade OAuth client secret" autocomplete="off" spellcheck="false">
+                    </div>
+
+                    <div class="field-row">
+                        <label for="setupRefreshToken">OAuth Refresh Token</label>
+                        <input class="input" type="password" id="setupRefreshToken" placeholder="Tastytrade OAuth refresh token" autocomplete="off" spellcheck="false">
+                    </div>
+
+                    <div class="field-row">
+                        <label>Cert/Sandbox API</label>
+                        <div class="toggle-wrap">
+                            <span id="setupTestLabel">ON</span>
+                            <div id="setupTestToggle" class="toggle active"
+                                 role="switch" aria-checked="true" aria-label="Cert/Sandbox API"
+                                 tabindex="0" onclick="toggleTastytradeTestMode()"
+                                 onkeydown="if(event.key===' '||event.key==='Enter'){event.preventDefault();toggleTastytradeTestMode()}"></div>
+                        </div>
+                    </div>
+
+                    <div class="field-row">
+                        <label>Dry Run Orders</label>
+                        <div class="toggle-wrap">
+                            <span id="setupDryRunLabel">ON</span>
+                            <div id="setupDryRunToggle" class="toggle active"
+                                 role="switch" aria-checked="true" aria-label="Dry Run Orders"
+                                 tabindex="0" onclick="toggleTastytradeDryRun()"
+                                 onkeydown="if(event.key===' '||event.key==='Enter'){event.preventDefault();toggleTastytradeDryRun()}"></div>
+                        </div>
+                    </div>
+
+                    <div class="button-row">
+                        <button class="btn btn-primary" id="setupConnectBtn" onclick="submitCredentials()">Save & Verify</button>
+                    </div>
+                </div>
+
+                <!-- Recent Alerts -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>
+                            Recent Alerts
+                            <span id="recentCount" class="count-pill">0</span>
+                        </h2>
+                    </div>
+                    <div id="recentAlerts">
+                        <div class="empty-state">Recent alerts will appear here.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ============================================================
+         TAB 2: Portfolio
+         ============================================================ -->
+    <div id="panel-portfolio" class="tab-panel">
+
+        <div class="card">
+            <div class="card-header">
+                <h2>Account Summary</h2>
+            </div>
+            <div id="portfolioGrid" class="grid-auto">
+                <div class="empty-state">Connect Tastytrade credentials to view portfolio data.</div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h2>Open Positions</h2>
+            </div>
+            <div id="positionsTable">
+                <div class="empty-state">No broker connection.</div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h2>Recent Orders</h2>
+            </div>
+            <div id="ordersTable">
+                <div class="empty-state">No broker connection.</div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ============================================================
+         TAB 3: Settings
+         ============================================================ -->
+    <div id="panel-settings" class="tab-panel">
+
+        <div class="card">
+            <div class="card-header">
+                <h2>Trading Parameters</h2>
+                <div class="actions">
+                    <button class="btn btn-primary" id="saveConfigBtn" onclick="saveConfig()">Save Settings</button>
+                </div>
+            </div>
+            <p class="card-description">
+                Configure webhook routing, strategy parameters, risk limits, and Azure deployment settings.
+                Changes are saved to <code>.env</code> and synced to Azure when connected.
+            </p>
+
+            <input type="text" class="config-search" id="configSearch"
+                   placeholder="Search settings..." aria-label="Search settings">
+
+            <div id="configEditor">
+                <div class="loading-overlay">
+                    <span class="spinner"></span> Loading configuration...
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+
+</body>
+</html>

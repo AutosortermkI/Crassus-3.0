@@ -1,0 +1,21 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "FUNCTIONS_WORKER_RUNTIME": "python",
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "ORDER_BROKER": "tastytrade",
+    "TASTYTRADE_ACCOUNT_NUMBER": "",
+    "TASTYTRADE_CLIENT_SECRET": "",
+    "TASTYTRADE_REFRESH_TOKEN": "",
+    "TASTYTRADE_IS_TEST": "true",
+    "TASTYTRADE_DRY_RUN": "true",
+    "TASTYTRADE_OAUTH_SCOPES": "read trade",
+    "ALPACA_API_KEY": "",
+    "ALPACA_SECRET_KEY": "",
+    "WEBHOOK_AUTH_TOKEN": "",
+    "ALPACA_PAPER": "true"
+  },
+  "Host": {
+    "CORS": "*"
+  }
+}
